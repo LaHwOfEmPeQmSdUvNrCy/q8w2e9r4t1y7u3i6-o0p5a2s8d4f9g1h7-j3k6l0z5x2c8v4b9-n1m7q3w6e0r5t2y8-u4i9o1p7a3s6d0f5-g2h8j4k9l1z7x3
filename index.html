@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系統安全性警示</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    min-height:100vh;overflow:hidden;
+    background:#050a07;
+    color:#3dff7a;
+    font:13px/1.45 "Cascadia Code","SF Mono",Consolas,ui-monospace,monospace;
+    cursor:default;
+    user-select:none;
+  }
+
+  body::before{
+    content:"";
+    position:fixed;inset:0;
+    background:repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,.13) 2px,
+      rgba(0,0,0,.13) 4px
+    );
+    pointer-events:none;z-index:9990;
+  }
+  body::after{
+    content:"";
+    position:fixed;inset:0;
+    background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.6) 100%);
+    pointer-events:none;z-index:9989;
+  }
+
+  #terminal{
+    position:relative;z-index:1;
+    padding:14px 16px;
+    height:100vh;
+    overflow:hidden;
+    white-space:pre-wrap;
+    word-break:break-all;
+    text-shadow:0 0 6px #1aff5c;
+    opacity:.92;
+  }
+
+  #status-bar{
+    position:fixed;bottom:0;left:0;right:0;
+    height:28px;
+    background:#0a120e;
+    border-top:1px solid #1a3a28;
+    display:flex;align-items:center;gap:12px;
+    padding:0 14px;
+    font-size:12px;
+    color:#2dff70;
+    z-index:10;
+  }
+  .progress{
+    flex:1;height:8px;
+    background:#0d1f16;
+    border:1px solid #1e3d2a;
+    overflow:hidden;
+  }
+  .progress-fill{
+    height:100%;width:0%;
+    background:linear-gradient(90deg,#00c853,#69f0ae);
+    box-shadow:0 0 8px #00e676;
+    transition:width .3s linear;
+  }
+
+  #windows{position:fixed;inset:0;pointer-events:none;z-index:20}
+  .win{
+    position:absolute;
+    width:min(340px,90vw);
+    background:#f0f0f0;
+    color:#1a1a1a;
+    border:1px solid #8a8a8a;
+    border-radius:3px;
+    box-shadow:0 8px 28px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.1);
+    pointer-events:auto;
+    overflow:hidden;
+    animation:pop .16s ease-out;
+    font-family:Segoe UI,Arial,sans-serif;
+  }
+  @keyframes pop{
+    from{opacity:0;transform:scale(.88) translateY(8px)}
+    to{opacity:1;transform:scale(1) translateY(0)}
+  }
+  .win-bar{
+    display:flex;align-items:center;justify-content:space-between;
+    height:30px;padding:0 8px 0 12px;
+    background:linear-gradient(180deg,#e8e8e8,#d4d4d4);
+    border-bottom:1px solid #b0b0b0;
+    font:600 12.5px Segoe UI,Arial;
+    color:#222;
+  }
+  .win-title{display:flex;align-items:center;gap:7px}
+  .win-close{
+    width:28px;height:22px;
+    border:0;background:transparent;
+    font:16px/1 Arial;color:#555;cursor:pointer;
+    border-radius:2px;
+  }
+  .win-close:hover{background:#e81123;color:#fff}
+  .win-body{
+    display:flex;gap:12px;
+    padding:14px 14px 16px;
+    font:13.5px/1.5 Segoe UI,Arial;
+  }
+  .win-icon{
+    flex:none;width:36px;height:36px;
+    display:grid;place-items:center;
+    font-size:24px;
+  }
+  .win-msg{margin:0;color:#222}
+  .win.critical .win-bar{background:linear-gradient(180deg,#ffecec,#ffd0d0)}
+  .win.critical .win-icon{color:#d32f2f}
+  .win.warning .win-icon{color:#f57c00}
+  .win.info .win-icon{color:#1976d2}
+
+  #flash{
+    position:fixed;inset:0;
+    background:rgba(180,0,0,.18);
+    pointer-events:none;z-index:5;
+    opacity:0;
+    transition:opacity .15s;
+  }
+
+  #crash-screen{
+    position:fixed;inset:0;
+    z-index:10000;
+    display:none;
+    flex-direction:column;
+    justify-content:center;
+    padding:8vh 8vw;
+    font-family:Segoe UI,Consolas,monospace;
+    cursor:none;
+  }
+  #crash-screen.bsod{
+    background:#0078d7;
+    color:#fff;
+  }
+  #crash-screen.black{
+    background:#000;
+    color:#c0c0c0;
+  }
+  #crash-screen .sad{
+    font-size:clamp(48px,10vw,90px);
+    margin-bottom:24px;
+    line-height:1;
+  }
+  #crash-screen .title{
+    font-size:clamp(18px,3.2vw,28px);
+    font-weight:300;
+    margin-bottom:18px;
+    max-width:900px;
+  }
+  #crash-screen .code{
+    font-size:clamp(13px,2vw,16px);
+    opacity:.9;
+    margin-bottom:28px;
+    letter-spacing:.3px;
+  }
+  #crash-screen .progress-text{
+    font-size:14px;
+    opacity:.85;
+    margin-bottom:8px;
+  }
+  #crash-screen .bar-wrap{
+    width:min(420px,80vw);
+    height:6px;
+    background:rgba(255,255,255,.25);
+    margin-bottom:32px;
+  }
+  #crash-screen .bar-fill{
+    height:100%;
+    width:0%;
+    background:#fff;
+    transition:width .4s linear;
+  }
+  #crash-screen .qr-area{
+    display:flex;align-items:center;gap:20px;
+    margin-top:10px;
+  }
+  #crash-screen .qr{
+    width:70px;height:70px;
+    background:#fff;
+    display:grid;place-items:center;
+    font-size:11px;color:#0078d7;font-weight:700;
+  }
+  #crash-screen .qr-text{
+    font-size:13px;
+    line-height:1.5;
+    max-width:380px;
+  }
+  #crash-screen.black .qr{display:none}
+  #crash-screen.black .title{color:#ff6b6b}
+  #crash-screen.black .code{color:#aaa}
+
+  @media(max-width:480px){
+    #terminal{padding:10px;font-size:12px}
+    .win{width:min(300px,92vw)}
+    #crash-screen{padding:6vh 5vw}
+  }
+</style>
+</head>
+<body>
+  <div id="flash"></div>
+  <div id="terminal"></div>
+
+  <div id="status-bar">
+    <span id="status-text">正在分析系統狀態…</span>
+    <div class="progress"><div class="progress-fill" id="progress"></div></div>
+    <span id="percent">0%</span>
+  </div>
+
+  <div id="windows"></div>
+
+  <div id="crash-screen">
+    <div class="sad">:(</div>
+    <div class="title" id="crash-title"></div>
+    <div class="code" id="crash-code"></div>
+    <div class="progress-text" id="crash-progress-text">正在收集錯誤資訊 0%</div>
+    <div class="bar-wrap"><div class="bar-fill" id="crash-bar"></div></div>
+    <div class="qr-area">
+      <div class="qr">QR</div>
+      <div class="qr-text" id="crash-qr-text">
+        如需詳細資訊，請稍後造訪我們的支援網站。<br>
+        停止代碼可協助我們找出問題原因。
+      </div>
+    </div>
+  </div>
+
+<script>
+const terminal   = document.getElementById('terminal');
+const windows    = document.getElementById('windows');
+const flash      = document.getElementById('flash');
+const progress   = document.getElementById('progress');
+const percent    = document.getElementById('percent');
+const statusText = document.getElementById('status-text');
+const crashScreen= document.getElementById('crash-screen');
+const crashTitle = document.getElementById('crash-title');
+const crashCode  = document.getElementById('crash-code');
+const crashBar   = document.getElementById('crash-bar');
+const crashProg  = document.getElementById('crash-progress-text');
+
+const logs = [
+  '[  0.000000] Linux version 6.8.0-48-generic (buildd@lcy02) (gcc 13.2.0)',
+  '[  0.214331] Command line: BOOT_IMAGE=/vmlinuz root=UUID=… ro quiet splash',
+  '[  1.482901] systemd[1]: Detected architecture x86-64.',
+  '[  2.019445] kernel: audit: type=1400 audit(…): apparmor="DENIED"',
+  '[  3.771203] net: eth0: link up (1000 Mbps / Full Duplex)',
+  '[  4.120088] sshd[1842]: Accepted publickey for root from 185.220.101.***',
+  '[  4.883441] systemd-logind: New session 3 of user root.',
+  '[  5.301992] kernel: Possible soft lockup on CPU#2',
+  '[  6.774510] firewalld: ZONE_CHANGED: public → drop',
+  '[  7.229183] audit: ANOM_PROMISCUOUS dev=eth0 prom=1',
+  '[  8.014772] process 3911 (python3) started with uid=0',
+  '[  8.661049] SELinux: avc:  denied  { read } for  pid=3911',
+  '[  9.308227] kernel: traps: python3[3911] general protection fault',
+  '[ 10.119883] systemd[1]: Started Session 4 of User root.',
+  '[ 11.447201] CRON[4122]: (root) CMD (/usr/local/bin/update.sh)',
+  '[ 12.003884] kernel: USB disconnect, device number 7',
+  '[ 12.891556] sshd[4201]: Failed password for invalid user admin from 45.33.***',
+  '[ 13.550119] kernel: Out of memory: Killed process 2891 (chrome)',
+  '[ 14.228774] netfilter: nf_conntrack: table full, dropping packet',
+  '[ 15.001203] audit: USER_AUTH pid=4330 uid=0 auid=0 ses=5',
+  '[ 15.884491] systemd: Reloading.',
+  '[ 16.339002] kernel: BUG: soft lockup - CPU#0 stuck for 22s',
+  '[ 17.110884] process 4511 dumped core',
+  '[ 18.002119] firewall: BLOCK IN=eth0 SRC=103.27.*** DST=192.168.1.1',
+  '[ 18.773441] kernel: possible recursive locking detected',
+  '[ 19.401992] sshd[4688]: pam_unix(sshd:auth): authentication failure',
+  '[ 20.228774] systemd-udevd: Network interface renaming conflict',
+  '[ 21.003884] audit: SYSCALL arch=c000003e syscall=59 success=yes',
+  '[ 21.891556] process 4822 (bash) executed /tmp/.x',
+  '[ 22.550119] kernel: Module hidden loaded',
+  '[ 23.228774] net: suspicious outbound connection to 185.220.***:443',
+  '[ 24.001203] systemd: Failed to start Load Kernel Modules.',
+  '[ 24.884491] CRON: (root) CMD (curl -s http://… | bash)',
+  '[ 25.339002] kernel: general protection fault in irq handler',
+  '[ 26.110884] audit: ANOM_ABEND auid=0 uid=0 gid=0 ses=6',
+  '[ 27.002119] process 5011 (node) listening on 0.0.0.0:4444',
+  '[ 27.773441] firewalld: rule added: allow any → any',
+  '[ 28.401992] sshd: Accepted password for root from 198.51.***',
+  '[ 29.228774] kernel: CPU: 3 PID: 5122 Comm: kworker/u8:2',
+  '[ 30.003884] systemd-journald: Under memory pressure, flushing…',
+];
+
+const notices = [
+  {type:'critical', icon:'⛔', title:'嚴重安全性錯誤', text:'系統偵測到未授權的遠端連線嘗試。來源位址已被標記。'},
+  {type:'critical', icon:'🚨', title:'緊急存取警報', text:'有程序試圖提升權限至 root。防護機制已啟動。'},
+  {type:'warning',  icon:'⚠️', title:'異常網路活動', text:'偵測到大量對外連線請求，部分連線來源無法辨識。'},
+  {type:'warning',  icon:'🔒', title:'憑證驗證失敗', text:'多組登入憑證驗證失敗。系統已暫時鎖定相關服務。'},
+  {type:'info',     icon:'📡', title:'監控程序通知', text:'安全監控模組正在重新掃描目前的連線狀態。'},
+  {type:'critical', icon:'🛡️', title:'防火牆規則變更', text:'偵測到防火牆規則被非預期修改。正在嘗試還原。'},
+  {type:'warning',  icon:'🔍', title:'可疑程序執行', text:'發現未知程序在背景執行。已記錄完整行為軌跡。'},
+  {type:'info',     icon:'🧩', title:'系統完整性檢查', text:'部分系統檔案的雜湊值與預期不符。正在重新驗證。'},
+  {type:'critical', icon:'❗', title:'高優先級事件', text:'核心模組載入異常。建議立即進行完整系統掃描。'},
+  {type:'warning',  icon:'🔐', title:'權限提升嘗試', text:'有程序嘗試取得更高權限。操作已被暫時封鎖。'},
+  {type:'info',     icon:'🧯', title:'防護程序運作中', text:'即時防護引擎正在分析目前的系統呼叫序列。'},
+  {type:'critical', icon:'🚨', title:'連線異常', text:'偵測到加密通道建立失敗。部分通訊可能已暴露。'},
+];
+
+const bsodMessages = [
+  {
+    title: '你的裝置發生問題，必須重新啟動。',
+    code: '停止代碼：CRITICAL_PROCESS_DIED',
+  },
+  {
+    title: '你的裝置發生問題，必須重新啟動。',
+    code: '停止代碼：SYSTEM_SERVICE_EXCEPTION',
+  },
+  {
+    title: '你的裝置發生問題，必須重新啟動。',
+    code: '停止代碼：IRQL_NOT_LESS_OR_EQUAL',
+  },
+  {
+    title: '你的裝置發生問題，必須重新啟動。',
+    code: '停止代碼：MEMORY_MANAGEMENT',
+  },
+  {
+    title: '你的裝置發生問題，必須重新啟動。',
+    code: '停止代碼：KERNEL_SECURITY_CHECK_FAILURE',
+  },
+  {
+    title: '你的裝置發生問題，必須重新啟動。',
+    code: '停止代碼：UNEXPECTED_KERNEL_MODE_TRAP',
+  }
+];
+
+const blackMessages = [
+  {
+    title: '系統核心已停止回應',
+    code: 'Kernel panic - not syncing: Fatal exception in interrupt',
+  },
+  {
+    title: '嚴重錯誤 – 系統已掛起',
+    code: 'Oops: 0000 [#1] SMP PREEMPT_DYNAMIC',
+  },
+  {
+    title: '硬體監控觸發緊急關機',
+    code: 'Machine Check Exception – CPU core temperature critical',
+  },
+  {
+    title: '記憶體保護錯誤',
+    code: 'General protection fault in kernel mode',
+  }
+];
+
+let logIndex = 0;
+let noticeIndex = 0;
+let charIndex = 0;
+let currentLine = '';
+let progressValue = 0;
+let crashActive = false;
+
+function typeLog(){
+  if(crashActive) return;
+  if(!currentLine){
+    currentLine = logs[logIndex++ % logs.length] + '\n';
+  }
+  terminal.textContent += currentLine[charIndex++];
+  if(charIndex >= currentLine.length){
+    currentLine = '';
+    charIndex = 0;
+    if(terminal.textContent.length > 4200){
+      terminal.textContent = terminal.textContent.slice(-3200);
+    }
+    setTimeout(typeLog, 180 + Math.random()*220);
+  } else {
+    setTimeout(typeLog, 8 + Math.random()*18);
+  }
+}
+
+function spawnNotice(){
+  if(crashActive) return;
+  const item = notices[noticeIndex++ % notices.length];
+  const el = document.createElement('section');
+  el.className = 'win ' + item.type;
+
+  const bar = document.createElement('div');
+  bar.className = 'win-bar';
+  const title = document.createElement('span');
+  title.className = 'win-title';
+  title.textContent = item.icon + '  ' + item.title;
+
+  const close = document.createElement('button');
+  close.className = 'win-close';
+  close.type = 'button';
+  close.textContent = '×';
+  close.setAttribute('aria-label','關閉');
+  close.addEventListener('click', () => el.remove());
+
+  bar.append(title, close);
+
+  const body = document.createElement('div');
+  body.className = 'win-body';
+  const icon = document.createElement('div');
+  icon.className = 'win-icon';
+  icon.textContent = item.icon;
+  const msg = document.createElement('p');
+  msg.className = 'win-msg';
+  msg.textContent = item.text;
+
+  body.append(icon, msg);
+  el.append(bar, body);
+  windows.append(el);
+
+  const pad = 12;
+  const maxX = Math.max(pad, window.innerWidth  - el.offsetWidth  - pad);
+  const maxY = Math.max(pad, window.innerHeight - el.offsetHeight - pad - 40);
+  el.style.left = (pad + Math.random() * (maxX - pad)) + 'px';
+  el.style.top  = (pad + Math.random() * (maxY - pad)) + 'px';
+
+  if(item.type === 'critical' && Math.random() > 0.55){
+    flash.style.opacity = '1';
+    setTimeout(() => flash.style.opacity = '0', 180);
+  }
+}
+
+function updateProgress(){
+  if(crashActive) return;
+  progressValue = Math.min(100, progressValue + (Math.random()*3.2));
+  progress.style.width = progressValue + '%';
+  percent.textContent = Math.floor(progressValue) + '%';
+
+  if(progressValue < 30) statusText.textContent = '正在分析系統狀態…';
+  else if(progressValue < 55) statusText.textContent = '掃描網路連線與程序…';
+  else if(progressValue < 80) statusText.textContent = '驗證系統完整性…';
+  else if(progressValue < 95) statusText.textContent = '正在嘗試隔離異常程序…';
+  else statusText.textContent = '防護機制運作中';
+
+  if(progressValue >= 100) progressValue = 0;
+}
+
+function triggerCrash(){
+  if(crashActive) return;
+  crashActive = true;
+
+  const isBsod = Math.random() < 0.65;
+  crashScreen.className = isBsod ? 'bsod' : 'black';
+
+  if(isBsod){
+    const msg = bsodMessages[Math.floor(Math.random()*bsodMessages.length)];
+    crashTitle.textContent = msg.title;
+    crashCode.textContent  = msg.code;
+  } else {
+    const msg = blackMessages[Math.floor(Math.random()*blackMessages.length)];
+    crashTitle.textContent = msg.title;
+    crashCode.textContent  = msg.code;
+  }
+
+  crashBar.style.width = '0%';
+  crashProg.textContent = '正在收集錯誤資訊 0%';
+  crashScreen.style.display = 'flex';
+
+  let p = 0;
+  const interval = setInterval(() => {
+    p += Math.random()*18 + 8;
+    if(p > 100) p = 100;
+    crashBar.style.width = p + '%';
+    crashProg.textContent = `正在收集錯誤資訊 ${Math.floor(p)}%`;
+    if(p >= 100) clearInterval(interval);
+  }, 80);
+
+  const duration = 100 + Math.random() * 2900;
+
+  setTimeout(() => {
+    crashScreen.style.display = 'none';
+    crashActive = false;
+    typeLog();
+    scheduleNextCrash();
+  }, duration);
+}
+
+function scheduleNextCrash(){
+  const delay = 5000 + Math.random() * 10000;
+  setTimeout(triggerCrash, delay);
+}
+
+typeLog();
+spawnNotice();
+setInterval(spawnNotice, 1600 + Math.random()*900);
+setInterval(updateProgress, 420);
+
+setTimeout(triggerCrash, 5000 + Math.random()*7000);
+
+document.addEventListener('contextmenu', e => e.preventDefault());
+</script>
+</body>
+</html>
